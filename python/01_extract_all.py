@@ -6,7 +6,7 @@ import os
 import subprocess
 import sys
 
-ROOT = "/Users/bohanhou/.gemini/antigravity/scratch/es_l3_lob"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW_DIR = "/Users/bohanhou/safproject/data/raw/XNAS.ITCH/SPY/XNAS-20261128-3LU87XLE4D"
 OUT_DIR = os.path.join(ROOT, "data_out")
 BIN = os.path.join(ROOT, "build", "dbn_pipeline")
