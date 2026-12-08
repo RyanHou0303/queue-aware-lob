@@ -1,0 +1,80 @@
+[
+  {
+    "policy": "Always Cross",
+    "post_rate": 0.0,
+    "passive_fill_rate": 0.0,
+    "gross_edge_ticks": -1.9652209942415504,
+    "net_edge_ticks": -2.2652209942415507,
+    "gross_gain_vs_cross_ticks": 0.0,
+    "net_gain_vs_cross_ticks": 0.0,
+    "gross_gain_bps": 0.0,
+    "net_gain_bps": 0.0,
+    "oos_win_days": "0/7",
+    "ann_ir_vs_cross": 0.0
+  },
+  {
+    "policy": "Always Passive (5s)",
+    "post_rate": 1.0,
+    "passive_fill_rate": 0.12515960460337727,
+    "gross_edge_ticks": -1.8524619274316996,
+    "net_edge_ticks": -2.0898821251300106,
+    "gross_gain_vs_cross_ticks": 0.11275906680985082,
+    "net_gain_vs_cross_ticks": 0.17533886911154006,
+    "gross_gain_bps": 0.015700227795367155,
+    "net_gain_bps": 0.024413648182061314,
+    "oos_win_days": "7/7",
+    "ann_ir_vs_cross": 25.663923050275017
+  },
+  {
+    "policy": "Queue-Agnostic Router (Net)",
+    "post_rate": 0.778872578449362,
+    "passive_fill_rate": 0.1290003012694027,
+    "gross_edge_ticks": -1.709862084710934,
+    "net_edge_ticks": -1.9596246860757114,
+    "gross_gain_vs_cross_ticks": 0.25535890953061635,
+    "net_gain_vs_cross_ticks": 0.30559630816583927,
+    "gross_gain_bps": 0.03555539401517094,
+    "net_gain_bps": 0.042550295841999125,
+    "oos_win_days": "7/7",
+    "ann_ir_vs_cross": 62.081554374026055
+  },
+  {
+    "policy": "Queue-Aware Router (Net)",
+    "post_rate": 0.7457001885659685,
+    "passive_fill_rate": 0.13264389126546072,
+    "gross_edge_ticks": -1.7053085970861037,
+    "net_edge_ticks": -1.9558523097217146,
+    "gross_gain_vs_cross_ticks": 0.2599123971554467,
+    "net_gain_vs_cross_ticks": 0.309368684519836,
+    "gross_gain_bps": 0.036189407713544106,
+    "net_gain_bps": 0.043075549994620675,
+    "oos_win_days": "7/7",
+    "ann_ir_vs_cross": 56.06638616315217
+  },
+  {
+    "policy": "Queue-Agnostic Router (Gross)",
+    "post_rate": 0.7322743761679674,
+    "passive_fill_rate": 0.12149030883550135,
+    "gross_edge_ticks": -1.6968590659642624,
+    "net_edge_ticks": -1.9523769459077767,
+    "gross_gain_vs_cross_ticks": 0.268361928277288,
+    "net_gain_vs_cross_ticks": 0.312844048333774,
+    "gross_gain_bps": 0.037365894599522526,
+    "net_gain_bps": 0.04355944902903372,
+    "oos_win_days": "7/7",
+    "ann_ir_vs_cross": 60.49933398317399
+  },
+  {
+    "policy": "Queue-Aware Router (Gross)",
+    "post_rate": 0.6822515453107956,
+    "passive_fill_rate": 0.12175314112197314,
+    "gross_edge_ticks": -1.6901535586541605,
+    "net_edge_ticks": -1.9486204243157055,
+    "gross_gain_vs_cross_ticks": 0.2750674355873899,
+    "net_gain_vs_cross_ticks": 0.3166005699258452,
+    "gross_gain_bps": 0.03829954894085928,
+    "net_gain_bps": 0.04408249561306753,
+    "oos_win_days": "7/7",
+    "ann_ir_vs_cross": 58.97094394268728
+  }
+]

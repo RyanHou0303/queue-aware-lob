@@ -28,8 +28,8 @@ class SampleTracker {
         session_date_(std::move(session_date)),
         tick_fixed_(tick_fixed),
         tick_dollars_(tick_fixed / 1e9),
-        core_open_(rth_open + 300ULL * kNsPerSec),   // Skip first 5 min open noise
-        core_close_(rth_close - 300ULL * kNsPerSec), // Skip last 5 min close auction
+        core_open_(rth_open + 300ULL * kNsPerSec),
+        core_close_(rth_close - 300ULL * kNsPerSec),
         sample_interval_ns_(sample_interval_ms * kNsPerMs),
         next_sample_ts_(core_open_) {
     out_ << "session,t0_ns,order_id,side,dist_ticks,order_qty,"
@@ -38,6 +38,7 @@ class SampleTracker {
             "ofi_l1_50ms,ofi_l1_100ms,ofi_l1_500ms,ofi_l1_1s,"
             "ofi_l5_50ms,ofi_l5_100ms,ofi_l5_500ms,ofi_l5_1s,"
             "signed_trade_100ms,signed_trade_1s,cancel_vol_100ms,tod_frac,"
+            "mid_t0,mid_t5s,spread_t5s,"
             "event_type,time_to_event_ms,fill_px,mid_before_fill,"
             "mo_10ms,mo_50ms,mo_100ms,mo_500ms,mo_1s,mo_5s\n";
     out_ << std::fixed << std::setprecision(6);
@@ -59,36 +60,47 @@ class SampleTracker {
           s.fill_ts_ns = ts_ns;
           s.fill_px = static_cast<double>(res.price) / 1e9;
           s.mid_before_fill = prev_mid > 0.0 ? prev_mid : view.mid_price();
-          pending_markouts_.push_back(s);
         } else {
           s.event_type = 2;
-          write_row(s);
         }
+        waiting_post_.push_back(s);
       }
     }
 
     if (!res.committed || !view.has_bbo()) return;
 
-    // 2. Capture post-fill markouts at each horizon tau.
     const double cur_mid = view.mid_price();
-    for (size_t i = 0; i < pending_markouts_.size();) {
-      auto& m = pending_markouts_[i];
-      bool all_done = true;
-      for (size_t k = 0; k < kMarkoutTausNs.size(); ++k) {
-        if (!m.mo_set[k]) {
-          if (ts_ns >= m.fill_ts_ns + kMarkoutTausNs[k]) {
-            const double side_sign = (m.side == 'B') ? 1.0 : -1.0;
-            m.markouts[k] = side_sign * (cur_mid - m.fill_px) / tick_dollars_;
-            m.mo_set[k] = true;
-          } else {
-            all_done = false;
+    const int64_t cur_spread = view.spread_ticks(tick_fixed_);
+
+    // 2. Capture terminal (t0+5s) state & post-fill markouts, flush when ready.
+    for (size_t i = 0; i < waiting_post_.size();) {
+      auto& s = waiting_post_[i];
+      if (!s.terminal_set && ts_ns >= s.t0_ns + kHorizonNs) {
+        s.mid_t5s = cur_mid;
+        s.spread_t5s = cur_spread;
+        s.terminal_set = true;
+      }
+
+      bool markouts_done = (s.event_type != 1);
+      if (s.event_type == 1) {
+        markouts_done = true;
+        const double side_sign = (s.side == 'B') ? 1.0 : -1.0;
+        for (size_t k = 0; k < kMarkoutTausNs.size(); ++k) {
+          if (!s.mo_set[k]) {
+            if (ts_ns >= s.fill_ts_ns + kMarkoutTausNs[k]) {
+              s.markouts[k] = side_sign * (cur_mid - s.fill_px) / tick_dollars_;
+              s.mo_set[k] = true;
+            } else {
+              markouts_done = false;
+            }
           }
         }
       }
-      if (all_done) {
-        write_row(m);
-        pending_markouts_[i] = pending_markouts_.back();
-        pending_markouts_.pop_back();
+
+      if (s.terminal_set && markouts_done) {
+        write_row(s);
+        waiting_post_[i] = waiting_post_.back();
+        waiting_post_.pop_back();
       } else {
         ++i;
       }
@@ -101,6 +113,9 @@ class SampleTracker {
           Sample s = it->second;
           s.event_type = 0;
           s.time_to_event_ms = static_cast<double>(kHorizonNs) / kNsPerMs;
+          s.mid_t5s = cur_mid;
+          s.spread_t5s = cur_spread;
+          s.terminal_set = true;
           write_row(s);
           it = active_.erase(it);
         } else {
@@ -128,10 +143,10 @@ class SampleTracker {
       write_row(s);
     }
     active_.clear();
-    for (const auto& m : pending_markouts_) {
-      write_row(m);
+    for (const auto& s : waiting_post_) {
+      write_row(s);
     }
-    pending_markouts_.clear();
+    waiting_post_.clear();
     out_.flush();
   }
 
@@ -152,6 +167,11 @@ class SampleTracker {
     double microprice_skew{0.0};
     FlowFeatures flow{};
     double tod_frac{0.0};
+
+    double mid_t0{0.0};
+    double mid_t5s{0.0};
+    int64_t spread_t5s{0};
+    bool terminal_set{false};
 
     int event_type{0};  // 0 = Censored, 1 = Fill, 2 = Cancel
     double time_to_event_ms{0.0};
@@ -174,21 +194,19 @@ class SampleTracker {
   uint64_t sample_step_{0};
 
   std::unordered_map<uint64_t, Sample> active_;
-  std::vector<Sample> pending_markouts_;
+  std::vector<Sample> waiting_post_;
 
   void sample_side(char side, uint64_t ts_ns, const OrderBook& book,
                    const BookView& view, OfiTracker& ofi) {
     const auto& levels = (side == 'B') ? view.bids : view.asks;
     if (levels.empty()) return;
 
-    // 80% L1, 20% L2 (when available) so both queue priority & depth vary.
     const size_t lvl_idx =
         (sample_step_ % 5 == 0 && levels.size() > 1) ? 1 : 0;
     const int64_t target_px = levels[lvl_idx].price;
     const auto* q = book.queue_at(side, target_px);
     if (!q || q->empty()) return;
 
-    // Rotate across front (0%), mid (50%), and tail (90%) of the FIFO queue.
     const size_t n = q->size();
     size_t target_rank = 0;
     const size_t bucket = (sample_step_ + (side == 'A' ? 1 : 0)) % 3;
@@ -232,8 +250,7 @@ class SampleTracker {
     s.t0_ns = ts_ns;
     s.order_id = chosen->order_id;
     s.side = side;
-    s.dist_ticks =
-        std::abs(target_px - levels[0].price) / tick_fixed_;
+    s.dist_ticks = std::abs(target_px - levels[0].price) / tick_fixed_;
     s.order_qty = chosen->size;
     s.queue_ahead = ahead;
     s.queue_behind = behind;
@@ -246,6 +263,7 @@ class SampleTracker {
     s.flow = ofi.snapshot(ts_ns);
     s.tod_frac = static_cast<double>(ts_ns - core_open_) /
                  static_cast<double>(core_close_ - core_open_);
+    s.mid_t0 = mid;
 
     active_[s.order_id] = s;
   }
@@ -262,7 +280,13 @@ class SampleTracker {
          << s.flow.ofi_l5_100ms << ',' << s.flow.ofi_l5_500ms << ','
          << s.flow.ofi_l5_1s << ',' << s.flow.signed_trade_100ms << ','
          << s.flow.signed_trade_1s << ',' << s.flow.cancel_vol_100ms << ','
-         << s.tod_frac << ',' << s.event_type << ',' << s.time_to_event_ms << ',';
+         << s.tod_frac << ',' << s.mid_t0 << ',';
+    if (s.terminal_set) {
+      out_ << s.mid_t5s << ',' << s.spread_t5s << ',';
+    } else {
+      out_ << "nan,nan,";
+    }
+    out_ << s.event_type << ',' << s.time_to_event_ms << ',';
     if (s.event_type == 1) {
       out_ << s.fill_px << ',' << s.mid_before_fill;
       for (size_t k = 0; k < kMarkoutTausNs.size(); ++k) {
